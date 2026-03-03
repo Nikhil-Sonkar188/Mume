@@ -1,12 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-
-interface Song {
-  id: string;
-  title: string;
-  artist: string;
-  image: string;
-  duration: number;
-}
+import { Song } from '../api/types';
+import { getSongDurationInSeconds, getBestImageUrl } from '../utils/audioHelper';
 
 interface PlayerState {
   currentSong: Song | null;
@@ -40,7 +34,8 @@ const slice = createSlice({
     },
     seek(state, action: PayloadAction<number>) {
       if (state.currentSong) {
-        state.currentTime = Math.max(0, Math.min(state.currentSong.duration, action.payload));
+        const duration = getSongDurationInSeconds(state.currentSong.duration);
+        state.currentTime = Math.max(0, Math.min(duration, action.payload));
       }
     },
     toggleFavorite(state) {

@@ -1,12 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-
-interface Song {
-  id: string;
-  title: string;
-  artist: string;
-  image: string;
-  duration: number;
-}
+import { Song } from '../api/types';
 
 interface FavoritesState {
   songs: Song[];

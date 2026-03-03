@@ -68,6 +68,9 @@ const Player: React.FC<PlayerProps> = ({
         duration: 230,
     };
 
+    // Ensure image is a valid string URL
+    const imageUrl = typeof activeSong.image === 'string' ? activeSong.image : "https://via.placeholder.com/300";
+
     const formatTime = (seconds: number) => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
@@ -106,7 +109,7 @@ const Player: React.FC<PlayerProps> = ({
 
             {/* Album Cover */}
             <View style={styles.coverContainer}>
-                <Image source={{ uri: activeSong.image }} style={styles.cover} />
+                <Image source={{ uri: imageUrl }} style={styles.cover} />
             </View>
 
             {/* Song Info */}

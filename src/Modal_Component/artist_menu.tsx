@@ -15,8 +15,9 @@ import { useTheme } from "../theme/ThemeContext";
 export interface Artist {
   id: string;
   title: string;
-  albums: number;
-  songs: number;
+  // counts may be undefined until fetched
+  albums?: number;
+  songs?: number;
   image: string;
 }
 
@@ -41,8 +42,10 @@ const ArtistMenu: React.FC<ArtistMenuProps> = ({ visible, artist, onClose }) => 
   const coverUri = artist?.image || "https://picsum.photos/200";
   const name = artist?.title || "Unknown artist";
   const displayName = name.length > 20 ? name.substring(0, 20) + "..." : name;
+  const totalAlbums = artist?.albums ?? 0;
+  const totalSongs = artist?.songs ?? 0;
   const meta = artist
-    ? `${artist.albums} Album${artist.albums !== 1 ? "s" : ""} | ${artist.songs} Songs`
+    ? `${totalAlbums} Album${totalAlbums !== 1 ? "s" : ""} | ${totalSongs} Songs`
     : "No artist selected";
 
   return (

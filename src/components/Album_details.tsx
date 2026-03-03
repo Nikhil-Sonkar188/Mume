@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -15,13 +15,15 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import PlayButton from "./PlayButton";
 import Separator from "./seperator";
 import { useTheme } from "../theme/ThemeContext";
+import { getBestImage } from "../utils/image";
 type Song = {
   id: string;
   title: string;
   artist: string;
-  duration: string;
-  image: string;
+  duration?: string;
+  image?: string;
 };
+
 
 const AlbumDetailsScreen = () => {
   const navigation = useNavigation<any>();
@@ -29,16 +31,118 @@ const AlbumDetailsScreen = () => {
   const { album } = route.params;
   const { theme, isDark } = useTheme();
 
-  const [songs] = useState<Song[]>([
-    { id: "1", title: "Take My Breath", artist: "The Weeknd", duration: "3:44", image: "https://picsum.photos/100?1" },
-    { id: "2", title: "A Tale by Quincy", artist: "The Weeknd", duration: "4:12", image: "https://picsum.photos/100?2" },
-    { id: "3", title: "Out of Time", artist: "The Weekend", duration: "3:34", image: "https://picsum.photos/100?3" },
-    { id: "4", title: "Sacrifice", artist: "The Weeknd", duration: "3:55", image: "https://picsum.photos/100?4" },
-    { id: "5", title: "Reminder", artist: "The Weeknd", duration: "3:12", image: "https://picsum.photos/100?5" },
-    { id: "6", title: "Moth to a Flame", artist: "The Weeknd", duration: "4:02", image: "https://picsum.photos/100?6" },
-  ]);
+  const [songs, setSongs] = useState<Song[]>([]);
 
-  const totalDuration = "01:20:38 mins";
+  // If this screen was opened for an artist (we store origId), fetch artist's songs and albums
+  useEffect(() => {
+    console.log('AlbumDetails screen opened with album:', album);
+    const loadArtistDetails = async () => {
+      try {
+        if (album?.origId) {
+          const id = String(album.origId);
+
+          if (album?.artist === 'Unknown') {
+            // if we don't know whether this is an artist or album, we'll try album fetch first
+          }
+
+          // determine if the passed object came from an artist search or album search
+          // artists responses include a `type` or the calling code passes artist info,
+          // but easiest check is presence of `album.artist` vs `album.year` etc.
+
+          if (isArtist) {
+            // artist selected, fetch artist's songs
+            const songsUrl = `https://saavn.sumit.co/api/artists/${id}/songs`;
+            const sRes = await fetch(songsUrl);
+            if (sRes.ok) {
+              const sJson = await sRes.json();
+              const sList = sJson?.data?.songs || sJson?.data || [];
+              const mappedSongs: Song[] = (sList || []).map((s: any) => ({
+                id: s.id ?? s.name ?? String(Math.random()),
+                title: s.name ?? s.title ?? 'Unknown',
+                duration: s.duration ? String(s.duration) : undefined,
+                image: getBestImage(s.image ?? s.image?.url ?? s.image?.link),
+                artist: s.artists?.primary?.[0]?.name ?? album?.title ?? 'Unknown',
+              }));
+              setSongs(mappedSongs);
+            }
+          } else {
+            // it's an album: fetch track list from album endpoint
+            
+            const aRes = await fetch(`https://saavn.sumit.co/api/albums?id=${encodeURIComponent(id)}`);
+            if (aRes.ok) {
+              const aJson = await aRes.json();
+              console.log('album detail response', aJson);
+              const data = aJson?.data || aJson;
+              // normalize possible locations for the song array
+              let sList: any[] = [];
+              if (Array.isArray(data?.songs)) {
+                sList = data.songs;
+              } else if (Array.isArray(data?.songs?.data)) {
+                sList = data.songs.data;
+              } else if (Array.isArray(data?.tracks)) {
+                sList = data.tracks;
+              } else if (Array.isArray(data?.tracks?.data)) {
+                sList = data.tracks.data;
+              }
+              console.log('normalized song list', sList);
+              if (!sList.length) {
+                console.warn('album details returned no songs, response:', aJson);
+              }
+              const mappedSongs: Song[] = (sList || []).map((s: any) => ({
+                id: s.id ?? s.name ?? String(Math.random()),
+                title: s.name ?? s.title ?? 'Unknown',
+                duration: s.duration ? String(s.duration) : undefined,
+                image: getBestImage(s.image ?? s.image?.url ?? s.image?.link),
+                artist: s.artists?.primary?.[0]?.name ?? album?.artist ?? 'Unknown',
+              }));
+              console.log('mapped album songs', mappedSongs);
+              setSongs(mappedSongs);
+            } else {
+              console.warn('album detail fetch failed', aRes.status);
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('Error loading artist details', e);
+      }
+    };
+
+    loadArtistDetails();
+  }, [album]);
+
+  const parseDurationToSeconds = (d?: string | number): number => {
+    if (d == null) return 0;
+    if (typeof d === 'number') return Math.max(0, Math.floor(d));
+    const s = String(d).trim();
+    // format mm:ss or m:ss or hh:mm:ss
+    if (/^\d+:\d{2}:\d{2}$/.test(s)) {
+      const [h, m, sec] = s.split(':').map(Number);
+      return h * 3600 + m * 60 + sec;
+    }
+    if (/^\d+:\d{2}$/.test(s)) {
+      const [m, sec] = s.split(':').map(Number);
+      return m * 60 + sec;
+    }
+    // numeric string (seconds)
+    const n = Number(s);
+    if (!Number.isNaN(n)) return Math.max(0, Math.floor(n));
+    return 0;
+  };
+
+  const isArtist = album?.type === 'artist';
+
+  const validSongs = React.useMemo(() => songs.filter(song => song.artist && song.artist !== 'Unknown'), [songs]);
+
+  const totalDuration = React.useMemo(() => {
+    const totalSeconds = validSongs.reduce((acc, s) => acc + parseDurationToSeconds(s.duration), 0);
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.floor((totalSeconds % 3600) / 60);
+    const sec = totalSeconds % 60;
+    const hh = h.toString().padStart(2, '0');
+    const mm = m.toString().padStart(2, '0');
+    const ss = sec.toString().padStart(2, '0');
+    return h > 0 ? `${hh}:${mm}:${ss}` : `${mm}:${ss}`;
+  }, [validSongs]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
@@ -61,7 +165,7 @@ const AlbumDetailsScreen = () => {
         {/* Album Cover */}
         <View style={styles.coverContainer}>
           <Image
-            source={{ uri: album.image }}
+            source={{ uri: getBestImage(album.image) }}
             style={styles.cover}
           />
         </View>
@@ -69,8 +173,12 @@ const AlbumDetailsScreen = () => {
         {/* Album Info */}
         <View style={styles.infoContainer}>
           <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>{album.title}</Text>
-          <Text style={[styles.meta, { color: theme.text }]}>
-            1 Album    |    {songs.length} Songs    |    {totalDuration}
+          {/* show artist and year if available */}
+          {album.artist ? (
+            <Text style={[styles.artist, { color: theme.text }]} numberOfLines={1}>{album.artist}</Text>
+          ) : null}
+          <Text style={[styles.meta, { color: theme.text }]}> 
+            {album.year ? `${album.year}    |    ` : ''}{validSongs.length || album.songs || 0} Songs    |    {totalDuration}
           </Text>
         </View>
 
@@ -89,34 +197,40 @@ const AlbumDetailsScreen = () => {
         {/* Songs Section */}
         <View style={styles.songsSection}>
           <View style={styles.songsHeader}>
-            <Text style={[styles.songsTitle, { color: theme.text }]}>Songs</Text>
+            <Text style={[styles.songsTitle, { color: theme.text }]}> {isArtist ? 'Artist Songs' : 'Album Songs'} </Text>
             <TouchableOpacity>
               <Text style={styles.seeAll}>See All</Text>
             </TouchableOpacity>
           </View>
 
-          <FlatList
-            data={songs}
-            scrollEnabled={false}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <View style={[styles.songItem, { backgroundColor: isDark ? '#181A20' : theme.background }]}>
-                <Image source={{ uri: item.image }} style={styles.songCover} />
-                <View style={styles.songInfo}>
-                  <Text style={[styles.songTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
-                  <Text style={[styles.songArtist, { color: theme.text }]} numberOfLines={1}>{item.artist}</Text>
+          {validSongs.length === 0 ? (
+            <Text style={[styles.noSongsText, { color: theme.text }]}>No songs available</Text>
+          ) : (
+            <FlatList
+              data={validSongs}
+              scrollEnabled={false}
+              initialNumToRender={validSongs.length}
+              maxToRenderPerBatch={validSongs.length}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <View style={[styles.songItem, { backgroundColor: isDark ? '#181A20' : theme.background }]}>
+                  <Image source={{ uri: item.image }} style={styles.songCover} />
+                  <View style={styles.songInfo}>
+                    <Text style={[styles.songTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
+                    <Text style={[styles.songArtist, { color: theme.text }]} numberOfLines={1}>{item.artist}</Text>
+                  </View>
+                  <View style={styles.songActions}>
+                    <TouchableOpacity style={styles.playIconBtn}>
+                      <PlayButton size={25} />
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.menuIconBtn}>
+                      <Ionicons name="ellipsis-vertical" size={20} color={theme.text} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
-                <View style={styles.songActions}>
-                  <TouchableOpacity style={styles.playIconBtn}>
-                    <PlayButton size={25} />
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.menuIconBtn}>
-                    <Ionicons name="ellipsis-vertical" size={20} color={theme.text} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-          />
+              )}
+            />
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -161,6 +275,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     marginBottom: 8,
     paddingHorizontal: 4,
+    textAlign: "center",
+  },
+  artist: {
+    fontSize: 16,
+    fontWeight: "500",
+    marginBottom: 4,
     textAlign: "center",
   },
   meta: {
@@ -265,6 +385,12 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 18,
     marginRight: 12,
+  },
+  noSongsText: {
+    textAlign: 'center',
+    fontSize: 14,
+    paddingVertical: 20,
+    color: '#777',
   },
 });
 

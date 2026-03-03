@@ -4,6 +4,8 @@ import store from './src/store';
 import AppNavigator from './src/navigation/AppNavigator';
 import { loadTheme } from './src/store/themeSlice';
 
+
+
 // small inner component used to kick off async initialization
 function AppInit() {
   useEffect(() => {

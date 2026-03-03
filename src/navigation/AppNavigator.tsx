@@ -16,9 +16,10 @@ import AlbumDetailsScreen from '../components/Album_details';
 import Player from '../components/player';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+
 const Stack = createNativeStackNavigator();
 const RootStack = createNativeStackNavigator();
-``
+
 function HomeStack() {
   const { theme } = useTheme();
   return (

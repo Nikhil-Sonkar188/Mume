@@ -1,11 +1,34 @@
+export interface DownloadUrl {
+  quality: string;
+  link: string;
+}
+
+export interface ImageUrl {
+  quality: string;
+  link: string;
+}
+
 export interface Song {
   id: string;
-  title: string;
-  artist: string;
-  album: string;
-  duration: number;
-  image: string;
+  name?: string;
+  title?: string;
+  artist?: string;
+  primaryArtists?: string;
+  album?: {
+    id: string;
+    name: string;
+    url?: string;
+  };
+  year?: string;
+  duration: string | number;
+  image?: string;
+  downloadUrl?: DownloadUrl[];
   url?: string;
+  playCount?: string;
+  language?: string;
+  hasLyrics?: string;
+  explicitContent?: number;
+  copyright?: string;
 }
 
 export interface Album {

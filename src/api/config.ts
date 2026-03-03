@@ -1,4 +1,4 @@
-export const API_BASE_URL = 'https://saavn.sumit.co/';
+export const API_BASE_URL = 'https://saavn.sumit.co';
 
 export const endpoints = {
   search: '/api/search',
@@ -9,7 +9,9 @@ export const endpoints = {
 };
 
 export const getFullURL = (endpoint: string, params?: Record<string, any>): string => {
-  let url = `${API_BASE_URL}${endpoint}`;
+  // ensure exactly one slash between base and endpoint
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  let url = `${API_BASE_URL}${normalizedEndpoint}`;
   
   if (params) {
     const queryString = new URLSearchParams(params).toString();

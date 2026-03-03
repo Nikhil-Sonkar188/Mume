@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   Image,
   TouchableOpacity,
   Dimensions,
+  ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../theme/ThemeContext";
@@ -14,24 +15,23 @@ import { useNavigation } from "@react-navigation/native";
 import SortModal from "../../../Modal_Component/sort";
 import { SORT_OPTIONS } from "../../../Constants/filter";
 import Separator from "../../../components/seperator";
+import { searchAlbums } from "../../../api";
+import { getBestImage } from "../../../utils/image";
 
 type Album = {
   id: string;
+  origId?: string;
   title: string;
   artist: string;
   year?: string;
   songs: number;
   image: string;
+  type?: string; // 'album' or 'artist' passed along for detail screen
 };
 
-const ALBUMS: Album[] = [
-  { id: "1", title: "Dawfvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvn FM", artist: "The Weeknd", year: "2022", songs: 16, image: "https://picsum.photos/300?1" },
-  { id: "2", title: "Sweetfbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbener", artist: "Ariafbgggggggggggggggggggggggggggggggggggggggggggggggna Grande", year: "2021", songs: 16, image: "https://picsum.photos/300?2" },
-  { id: "3", title: "First Impact", artist: "Treasure", year: "2021", songs: 14, image: "https://picsum.photos/300?3" },
-  { id: "4", title: "Pain (Official)", artist: "Ryan Jones", year: "2021", songs: 18, image: "https://picsum.photos/300?4" },
-  { id: "5", title: "Midnight", artist: "Some Artist", year: "2020", songs: 12, image: "https://picsum.photos/300?5" },
-  { id: "6", title: "Echoes", artist: "Another Artist", year: "2019", songs: 11, image: "https://picsum.photos/300?6" },
-];
+// alphabet for paging since the API doesn't support listing all albums directly
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz".split("");
+
 
 const { width } = Dimensions.get("window");
 const CARD_PADDING = 10;
@@ -43,10 +43,146 @@ export default function AlbumsScreen() {
   const [sortVisible, setSortVisible] = useState(false);
   const [selectedSort, setSelectedSort] = useState(SORT_OPTIONS[0]);
 
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const fetchedAlbumDetails = useRef<Set<string>>(new Set());
+  const [letterIndex, setLetterIndex] = useState(0);
+  const [page, setPage] = useState(1);
+  const [fetching, setFetching] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+
+  const fetchAlbumDetails = async (origId: string) => {
+    if (!origId || fetchedAlbumDetails.current.has(origId)) return;
+    try {
+      // API expects id as query parameter, not path segment
+      const res = await fetch(`https://saavn.sumit.co/api/albums?id=${encodeURIComponent(origId)}`);
+      if (!res.ok) {
+        fetchedAlbumDetails.current.add(origId);
+        return;
+      }
+      const json = await res.json();
+      const data = json?.data || json;
+      const count = Array.isArray(data?.songs) ? data.songs.length : (data.songCount ?? 0);
+      setAlbums(prev => prev.map(a => {
+        if (a.origId === origId) {
+          return { ...a, songs: count };
+        }
+        return a;
+      }));
+      fetchedAlbumDetails.current.add(origId);
+    } catch (e) {
+      console.warn('error fetching album detail', e);
+      fetchedAlbumDetails.current.add(origId);
+    }
+  };
+
+  const loadMore = async () => {
+    // fetch next page of search results, starting with letter 'a'
+    if (fetching || !hasMore) return;
+    setFetching(true);
+    try {
+      const query = ALPHABET[letterIndex];
+      console.warn('searchAlbums query=', query, 'page=', page);
+      const resp = await searchAlbums(query + '', page);
+      const results: any[] = resp.data || [];
+      const total: number = resp.total ?? 0;
+
+      const mapped: Album[] = [];
+      results.forEach((a: any, i: number) => {
+        // album object uses 'name' field and nested artists
+        const origId = a.id ?? a.name ?? String(i);
+        if (seenIdsRef.current.has(origId)) return;
+        seenIdsRef.current.add(origId);
+        const primaryArtist = Array.isArray(a.artists?.primary) && a.artists.primary.length
+          ? a.artists.primary[0].name
+          : undefined;
+        mapped.push({
+          id: `${origId}-${letterIndex}-${page}-${i}`,
+          origId: origId, // ✅ REQUIRED
+          title: a.name ?? 'Unknown',
+          artist: primaryArtist ?? 'Unknown',
+          year: a.year != null ? String(a.year) : undefined,
+          songs: a.songCount ?? 0, // initial fallback
+          image: getBestImage(a.image ?? a.image?.url ?? a.image?.link),
+          type: 'album',
+        });
+      });
+
+      if (mapped.length) {
+        setAlbums((prev) => [...prev, ...mapped]);
+        // once origId exists:
+        mapped.forEach((alb) => {
+          if (alb.origId) fetchAlbumDetails(alb.origId);
+        });
+      }
+
+      // advance to next letter when this page returned fewer items than expected
+      // (20 is arbitrary, adjust if you know page size) or no items at all
+      if (results.length === 0 || results.length < 20) {
+        const next = letterIndex + 1;
+        if (next < ALPHABET.length) {
+          setLetterIndex(next);
+          setPage(1);
+        } else {
+          setHasMore(false);
+        }
+      } else {
+        setPage((p) => p + 1);
+      }
+    } catch (e) {
+      console.warn('error loading albums', e);
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  React.useEffect(() => {
+    loadMore();
+  }, []);
+
+  // whenever albums change we may still need to fetch details for any that were
+  // added without a full song count (e.g. page results didn't include songs).
+  React.useEffect(() => {
+    albums.forEach((a) => {
+      if (a.origId && !fetchedAlbumDetails.current.has(a.origId)) {
+        fetchAlbumDetails(a.origId);
+      }
+    });
+  }, [albums]);
+
+  const displayed = React.useMemo(() => {
+    const arr = [...albums];
+
+    const comparator = (a: Album, b: Album) => {
+      switch (selectedSort) {
+        case 'Ascending':
+          return a.title.localeCompare(b.title);
+        case 'Descending':
+          return b.title.localeCompare(a.title);
+        case 'Artist':
+          return a.artist.localeCompare(b.artist);
+        case 'Year':
+          // numeric compare if possible
+          const ay = a.year ? Number(a.year) : 0;
+          const by = b.year ? Number(b.year) : 0;
+          return ay - by;
+        case 'Album':
+          // same as ascending title
+          return a.title.localeCompare(b.title);
+        // other options (Date Added, Date Modified, Composer) not available;
+        // fallback to title compare
+        default:
+          return a.title.localeCompare(b.title);
+      }
+    };
+
+    return arr.sort(comparator);
+  }, [albums, selectedSort]);
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
-        <Text style={[styles.count, { color: theme.text }]}>68 albums</Text>
+        <Text style={[styles.count, { color: theme.text }]}> {albums.length} albums</Text>
 
         <TouchableOpacity style={styles.sortBtn} onPress={() => setSortVisible(true)}>
           <Text style={styles.sortText}>{selectedSort}</Text>
@@ -63,15 +199,18 @@ export default function AlbumsScreen() {
       </View>
       <Separator />
       <FlatList
-        data={ALBUMS}
+        data={displayed}
         keyExtractor={(i) => i.id}
         numColumns={2}
         columnWrapperStyle={styles.row}
         contentContainerStyle={{ paddingBottom: 24, paddingHorizontal: CARD_PADDING }}
         showsVerticalScrollIndicator={false}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={() => fetching ? <ActivityIndicator style={{ margin: 16 }} /> : null}
         renderItem={({ item }) => {
           const displayTitle = item.title.length > 20 ? item.title.substring(0, 18) + '...' : item.title;
-          const displayArtist = item.artist.length > 20 ? item.artist.substring(0, 18) + '...' : item.artist;
+          const displayArtist = item.artist?.length > 20 ? item.artist.substring(0, 18) + '...' : item.artist;
           return (
             <TouchableOpacity
               style={[styles.card, { backgroundColor: theme.text === '#FFFFFF' ? '#181A20' : '#fff' }]}

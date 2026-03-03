@@ -36,20 +36,28 @@ export const searchAll = async (
  * Search for songs
  */
 export const searchSongs = async (
-  query: string
+  query: string,
+  page: number = 1
 ): Promise<SearchResponse<Song>> => {
   try {
-    const url = `${API_BASE_URL}${endpoints.searchSongs}?query=${encodeURIComponent(
+    let url = `${API_BASE_URL}${endpoints.searchSongs}?query=${encodeURIComponent(
       query
     )}`;
+    if (page && page > 1) {
+      url += `&page=${page}`;
+    }
+
     const response = await fetch(url);
 
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
 
-    const data: SearchResponse<Song> = await response.json();
-    return data;
+    // Normalize response: some endpoints return { success, data: { total, start, results: Song[] } }
+    const raw: any = await response.json();
+    const results: Song[] = (raw?.data?.results as any[]) || (raw?.data as any) || [];
+    const total: number = raw?.data?.total ?? results.length;
+    return { success: raw?.success ?? false, data: results, total };
   } catch (error) {
     console.error('Error searching songs:', error);
     throw error;
@@ -60,20 +68,27 @@ export const searchSongs = async (
  * Search for albums
  */
 export const searchAlbums = async (
-  query: string
+  query: string,
+  page: number = 1
 ): Promise<SearchResponse<Album>> => {
   try {
-    const url = `${API_BASE_URL}${endpoints.searchAlbums}?query=${encodeURIComponent(
+    let url = `${API_BASE_URL}${endpoints.searchAlbums}?query=${encodeURIComponent(
       query
     )}`;
+    if (page && page > 1) {
+      url += `&page=${page}`;
+    }
     const response = await fetch(url);
 
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
 
-    const data: SearchResponse<Album> = await response.json();
-    return data;
+    // API returns { success, data: { total, start, results: Album[] } }
+    const raw: any = await response.json();
+    const results: Album[] = (raw?.data?.results as any[]) || [];
+    const total: number = raw?.data?.total ?? 0;
+    return { success: raw?.success ?? false, data: results, total };
   } catch (error) {
     console.error('Error searching albums:', error);
     throw error;
