@@ -12,16 +12,20 @@ import AntDesign from '@expo/vector-icons/AntDesign';
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useDispatch, useSelector } from "react-redux";
 import PlayButton from "./PlayButton";
 import Separator from "./seperator";
 import { useTheme } from "../theme/ThemeContext";
 import { getBestImage } from "../utils/image";
+import { setSong, setIsPlaying } from "../store/playerSlice";
+import { addToQueue } from "../store/queueSlice";
 type Song = {
   id: string;
   title: string;
   artist: string;
   duration?: string;
   image?: string;
+  downloadUrl?: any[];
 };
 
 
@@ -30,8 +34,12 @@ const AlbumDetailsScreen = () => {
   const route = useRoute<any>();
   const { album } = route.params;
   const { theme, isDark } = useTheme();
+  const dispatch = useDispatch();
+  const currentlyPlayingSong = useSelector((state: any) => state.player.currentSong);
+  const isPlaying = useSelector((state: any) => state.player.isPlaying);
 
   const [songs, setSongs] = useState<Song[]>([]);
+  const [pressedSongId, setPressedSongId] = useState<string | null>(null);
 
   // If this screen was opened for an artist (we store origId), fetch artist's songs and albums
   useEffect(() => {
@@ -62,6 +70,7 @@ const AlbumDetailsScreen = () => {
                 duration: s.duration ? String(s.duration) : undefined,
                 image: getBestImage(s.image ?? s.image?.url ?? s.image?.link),
                 artist: s.artists?.primary?.[0]?.name ?? album?.title ?? 'Unknown',
+                downloadUrl: s.downloadUrl,
               }));
               setSongs(mappedSongs);
             }
@@ -94,6 +103,7 @@ const AlbumDetailsScreen = () => {
                 duration: s.duration ? String(s.duration) : undefined,
                 image: getBestImage(s.image ?? s.image?.url ?? s.image?.link),
                 artist: s.artists?.primary?.[0]?.name ?? album?.artist ?? 'Unknown',
+                downloadUrl: s.downloadUrl,
               }));
               console.log('mapped album songs', mappedSongs);
               setSongs(mappedSongs);
@@ -130,6 +140,91 @@ const AlbumDetailsScreen = () => {
   };
 
   const isArtist = album?.type === 'artist';
+
+  const handlePlayButtonPress = (item: Song) => {
+    console.log('[AlbumDetails.handlePlayButtonPress] Playing:', item.title);
+    setPressedSongId(item.id);
+    dispatch(setSong({
+      id: item.id,
+      title: item.title,
+      artist: item.artist,
+      image: item.image,
+      duration: item.duration ? parseInt(item.duration) : 0,
+      downloadUrl: item.downloadUrl || [],
+    } as any));
+    dispatch(setIsPlaying(true));
+  };
+
+  const handlePlayAllSongs = () => {
+    if (validSongs.length === 0) return;
+    
+    const firstSong = validSongs[0];
+    console.log('[AlbumDetails.handlePlayAllSongs] Playing first song:', firstSong.title);
+    
+    // Set first song as current
+    dispatch(setSong({
+      id: firstSong.id,
+      title: firstSong.title,
+      artist: firstSong.artist,
+      image: firstSong.image,
+      duration: firstSong.duration ? parseInt(firstSong.duration) : 0,
+      downloadUrl: firstSong.downloadUrl || [],
+    } as any));
+    dispatch(setIsPlaying(true));
+    
+    // Add remaining songs to queue
+    if (validSongs.length > 1) {
+      validSongs.slice(1).forEach((song) => {
+        const durationInSeconds = song.duration ? parseInt(song.duration) : 0;
+        dispatch(addToQueue({
+          id: song.id,
+          title: song.title,
+          artist: song.artist,
+          image: song.image,
+          duration: durationInSeconds,
+          downloadUrl: song.downloadUrl || [],
+        } as any));
+      });
+      console.log('[AlbumDetails.handlePlayAllSongs] Added', validSongs.length - 1, 'songs to queue');
+    }
+  };
+
+  const handleShuffleSongs = () => {
+    if (validSongs.length === 0) return;
+    
+    // Shuffle the songs array
+    const shuffled = [...validSongs].sort(() => Math.random() - 0.5);
+    const firstSong = shuffled[0];
+    
+    console.log('[AlbumDetails.handleShuffleSongs] Playing random song:', firstSong.title);
+    
+    // Set first song as current
+    dispatch(setSong({
+      id: firstSong.id,
+      title: firstSong.title,
+      artist: firstSong.artist,
+      image: firstSong.image,
+      duration: firstSong.duration ? parseInt(firstSong.duration) : 0,
+      downloadUrl: firstSong.downloadUrl || [],
+    } as any));
+    dispatch(setIsPlaying(true));
+    
+    // Add remaining songs to queue in random order
+    if (shuffled.length > 1) {
+      shuffled.slice(1).forEach((song) => {
+        const durationInSeconds = song.duration ? parseInt(song.duration) : 0;
+        dispatch(addToQueue({
+          id: song.id,
+          title: song.title,
+          artist: song.artist,
+          image: song.image,
+          duration: durationInSeconds,
+          downloadUrl: song.downloadUrl || [],
+        } as any));
+      });
+      console.log('[AlbumDetails.handleShuffleSongs] Added', shuffled.length - 1, 'songs to queue in random order');
+    }
+  };
 
   const validSongs = React.useMemo(() => songs.filter(song => song.artist && song.artist !== 'Unknown'), [songs]);
 
@@ -184,11 +279,17 @@ const AlbumDetailsScreen = () => {
 
         {/* Action Buttons */}
         <View style={styles.actionContainer}>
-          <TouchableOpacity style={styles.shuffleBtn}>
+          <TouchableOpacity 
+            style={styles.shuffleBtn}
+            onPress={handleShuffleSongs}
+          >
             <Ionicons name="shuffle" size={18} color="#fff" />
             <Text style={styles.shuffleText}>Shuffle</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.playBtn, { backgroundColor: isDark ? '#35383F' : '#FFF3E8' }]}>
+          <TouchableOpacity 
+            style={[styles.playBtn, { backgroundColor: isDark ? '#35383F' : '#FFF3E8' }]}
+            onPress={handlePlayAllSongs}
+          >
             <PlayButton size={18} />
             <Text style={styles.playText}>Play</Text>
           </TouchableOpacity>
@@ -213,21 +314,53 @@ const AlbumDetailsScreen = () => {
               maxToRenderPerBatch={validSongs.length}
               keyExtractor={(item) => item.id}
               renderItem={({ item }) => (
-                <View style={[styles.songItem, { backgroundColor: isDark ? '#181A20' : theme.background }]}>
+                <TouchableOpacity
+                  style={[styles.songItem, { backgroundColor: isDark ? '#181A20' : theme.background }]}
+                  onPress={() => {
+                    navigation.navigate('Player', {
+                      song: {
+                        id: item.id,
+                        title: item.title,
+                        artist: item.artist,
+                        image: item.image,
+                        duration: item.duration ? parseInt(item.duration) : 0,
+                        downloadUrl: item.downloadUrl || [],
+                      }
+                    });
+                  }}
+                >
                   <Image source={{ uri: item.image || 'https://via.placeholder.com/100' }} style={styles.songCover} />
                   <View style={styles.songInfo}>
                     <Text style={[styles.songTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
                     <Text style={[styles.songArtist, { color: theme.text }]} numberOfLines={1}>{item.artist}</Text>
                   </View>
                   <View style={styles.songActions}>
-                    <TouchableOpacity style={styles.playIconBtn}>
-                      <PlayButton size={25} />
-                    </TouchableOpacity>
+                    {isPlaying && currentlyPlayingSong?.id === item.id ? (
+                      <TouchableOpacity 
+                        activeOpacity={0.7}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          dispatch(setIsPlaying(false));
+                        }}
+                        style={styles.playIconBtn}
+                      >
+                        <Ionicons name="pause" size={25} color="#FF9538" style={{margin: 10}}/>
+                      </TouchableOpacity>
+                    ) : (
+                      <View onStartShouldSetResponder={() => true} onResponderRelease={() => null} style={styles.playIconBtn}>
+                        <PlayButton
+                          size={20}
+                          onPress={() => handlePlayButtonPress(item)}
+                          isPlaying={(pressedSongId === item.id) || (isPlaying && currentlyPlayingSong?.id === item.id)}
+                          showPauseIcon={false}
+                        />
+                      </View>
+                    )}
                     <TouchableOpacity style={styles.menuIconBtn}>
                       <Ionicons name="ellipsis-vertical" size={20} color={theme.text} />
                     </TouchableOpacity>
                   </View>
-                </View>
+                </TouchableOpacity>
               )}
             />
           )}
@@ -371,10 +504,10 @@ const styles = StyleSheet.create({
   songActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 4,
   },
   playIconBtn: {
-    padding: 4,
+    padding: 1,
   },
   menuIconBtn: {
     padding: 4,

@@ -241,7 +241,7 @@ export default function ArtistsScreen() {
                 onEndReached={loadMore}
                 onEndReachedThreshold={0.5}
                 ListFooterComponent={() =>
-                    fetching ? <ActivityIndicator style={{ margin: 16 }} /> : null
+                    fetching ? <ActivityIndicator style={{ margin: 16 }} color="#FF7A00" /> : null
                 }
                 renderItem={({ item }) => (
                     <View>

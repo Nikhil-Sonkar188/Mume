@@ -12,8 +12,13 @@ import PlayButton from "../../../components/PlayButton";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../../theme/ThemeContext";
 import { useNavigation } from "@react-navigation/native";
+import { useDispatch, useSelector } from "react-redux";
 import SortModal from "../../../Modal_Component/sort";
 import MenuModal, { Song } from "../../../Modal_Component/menu";
+import Queue from "../../../Modal_Component/Queue";
+import { addToQueue, removeFromQueue } from "../../../store/queueSlice";
+import { selectUpcomingSongs } from "../../../store/selectors/queueSelectors";
+import { setSong, togglePlay, setIsPlaying } from "../../../store/playerSlice";
 import { SORT_OPTIONS } from "../../../Constants/filter";
 import Separator from "../../../components/seperator";
 import { searchSongs } from "../../../api/search";
@@ -24,13 +29,32 @@ interface SongData extends Song {
     downloadUrl?: DownloadUrl[];
 }
 
+interface QueueSong {
+    id: string;
+    title: string;
+    artist: string;
+    image: string;
+    duration: number;
+    downloadUrl?: any[];
+}
+
 export default function App() {
     const navigation = useNavigation<any>();
+    const dispatch = useDispatch();
     const { theme } = useTheme();
+    const upcomingSongs = useSelector(selectUpcomingSongs);
+    const allQueueSongs = useSelector((state: any) => {
+        const queueSongs = state.queue?.songs;
+        return Array.isArray(queueSongs) ? queueSongs : [];
+    });
+    const currentlyPlayingSong = useSelector((state: any) => state.player.currentSong);
+    const isPlaying = useSelector((state: any) => state.player.isPlaying);
     const [sortVisible, setSortVisible] = useState(false);
     const [selectedSort, setSelectedSort] = useState("Ascending");
     const [optionsVisible, setOptionsVisible] = useState(false);
     const [activeSong, setActiveSong] = useState<Song | null>(null);
+    const [queueVisible, setQueueVisible] = useState(false);
+    const [pressedSongId, setPressedSongId] = useState<string | null>(null); // Track play button press
     const [songs, setSongs] = useState<SongData[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -50,25 +74,25 @@ export default function App() {
                 setIsLoadingMore(true);
             }
             setError(null);
-            
+
             const response = await searchSongs("a", pageNum);
             console.log('[fetchSongs] API response received:', response);
             console.log('[fetchSongs] response.data type:', typeof response.data, 'Is array?', Array.isArray(response.data));
-            
+
             // Handle the API response structure - data might be an array or nested
-            const songList = Array.isArray(response.data) 
-                ? response.data 
+            const songList = Array.isArray(response.data)
+                ? response.data
                 : (response.data as any)?.results || [];
-            
+
             console.log('[fetchSongs] songList length:', songList.length);
-            
+
             if (songList.length > 0) {
                 console.log('[fetchSongs] First song:', songList[0]);
                 console.log('[fetchSongs] First song has downloadUrl?', !!songList[0].downloadUrl);
                 console.log('[fetchSongs] First song downloadUrl type:', typeof songList[0].downloadUrl);
                 console.log('[fetchSongs] First song downloadUrl:', songList[0].downloadUrl);
             }
-            
+
             if (songList && songList.length > 0) {
                 // Format songs
                 const formattedSongs: SongData[] = songList
@@ -81,10 +105,10 @@ export default function App() {
                         } else if (typeof song.image === 'string') {
                             imageUrl = song.image;
                         }
-                        
+
                         // Extract artist from song.artists.primary array
                         let artist = "Unknown Artist";
-                        
+
                         if (song.artists && song.artists.primary && Array.isArray(song.artists.primary) && song.artists.primary.length > 0) {
                             // Get primary artists
                             artist = song.artists.primary
@@ -100,17 +124,17 @@ export default function App() {
                                 .slice(0, 2)  // Limit to first 2 artists
                                 .join(", ");
                         }
-                        
+
                         const title = song.name || song.title || "Unknown";
-                        
+
                         // Format duration from seconds to MM:SS format
-                        const durationInSeconds = typeof song.duration === 'string' 
-                            ? parseInt(song.duration) 
+                        const durationInSeconds = typeof song.duration === 'string'
+                            ? parseInt(song.duration)
                             : song.duration;
                         const minutes = Math.floor(durationInSeconds / 60);
                         const seconds = durationInSeconds % 60;
                         const formattedDuration = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-                        
+
                         return {
                             id: song.id,
                             title: title,
@@ -124,7 +148,7 @@ export default function App() {
 
                 if (pageNum === 1) {
                     // first page: replace
-                    setSongs(formattedSongs.sort((a,b) => a.title.localeCompare(b.title)));
+                    setSongs(formattedSongs.sort((a, b) => a.title.localeCompare(b.title)));
                     setSongIds(new Set(formattedSongs.map(s => s.id)));
                     setPage(1);
                 } else {
@@ -134,7 +158,7 @@ export default function App() {
                         const newIds = new Set(songIds);
                         uniqueSongs.forEach(s => newIds.add(s.id));
                         setSongIds(newIds);
-                        setSongs(prev => [...prev, ...uniqueSongs].sort((a,b) => a.title.localeCompare(b.title)));
+                        setSongs(prev => [...prev, ...uniqueSongs].sort((a, b) => a.title.localeCompare(b.title)));
                         setPage(pageNum);
                     }
                 }
@@ -183,6 +207,34 @@ export default function App() {
         if (!isLoadingMore && !loading) {
             fetchSongs(page + 1);
         }
+    };
+
+    const handlePlayButtonPress = (item: SongData) => {
+        console.log('[Songs.handlePlayButtonPress] START - item:', item.title);
+        console.log('[Songs.handlePlayButtonPress] Current Redux state before dispatch:');
+        console.log('[Songs.handlePlayButtonPress] - currentlyPlayingSong:', currentlyPlayingSong?.title);
+        console.log('[Songs.handlePlayButtonPress] - isPlaying:', isPlaying);
+
+        // Set pressed song ID immediately for instant visual feedback
+        console.log('[Songs.handlePlayButtonPress] Setting pressedSongId to:', item.id);
+        setPressedSongId(item.id);
+
+        // Set song in Redux
+        console.log('[Songs.handlePlayButtonPress] Dispatching setSong...');
+        dispatch(setSong({
+            id: item.id,
+            title: item.title,
+            artist: item.artist,
+            image: item.image,
+            duration: item.durationSeconds || 0,
+            downloadUrl: item.downloadUrl,
+        } as any));
+
+        // Set isPlaying to true (not toggle) - ensures it's always playing
+        console.log('[Songs.handlePlayButtonPress] Dispatching setIsPlaying(true)...');
+        dispatch(setIsPlaying(true));
+
+        console.log('[Songs.handlePlayButtonPress] Done - song should play in MiniPlayer');
     };
 
     return (
@@ -253,7 +305,7 @@ export default function App() {
                         <TouchableOpacity
                             style={styles.songRow}
                             onPress={() => {
-                                navigation.navigate('Player', { 
+                                navigation.navigate('Player', {
                                     song: {
                                         id: item.id,
                                         title: item.title,
@@ -277,7 +329,26 @@ export default function App() {
                             </View>
 
                             {/* example: give smaller icon in list rows */}
-                            <PlayButton size={20} />
+                            {isPlaying && currentlyPlayingSong?.id === item.id ? (
+                                <TouchableOpacity 
+                                    activeOpacity={0.7}
+                                    onPress={(e) => {
+                                        e.stopPropagation();
+                                        dispatch(setIsPlaying(false));
+                                    }}
+                                >
+                                    <Ionicons name="pause" size={24} color="#FF9538" style={{ marginRight: 10 }} />
+                                </TouchableOpacity>
+                            ) : (
+                                <View onStartShouldSetResponder={() => true} onResponderRelease={() => null}>
+                                    <PlayButton
+                                        size={20}
+                                        onPress={() => handlePlayButtonPress(item)}
+                                        isPlaying={(pressedSongId === item.id) || (isPlaying && currentlyPlayingSong?.id === item.id)}
+                                        showPauseIcon={false}
+                                    />
+                                </View>
+                            )}
 
                             <TouchableOpacity
                                 onPress={(e) => {
@@ -302,6 +373,55 @@ export default function App() {
                 visible={optionsVisible}
                 song={activeSong ?? undefined}
                 onClose={() => setOptionsVisible(false)}
+                onAddToQueue={(song) => {
+                    console.log(`[Songs] Adding to queue:`, song);
+                    const originalSong = songs.find(s => s.id === song.id);
+                    if (originalSong) {
+                        const queueSongData: QueueSong = {
+                            id: song.id,
+                            title: song.title,
+                            artist: song.artist,
+                            image: song.image,
+                            duration: originalSong.durationSeconds || 0,
+                            downloadUrl: originalSong.downloadUrl, // Include audio URLs
+                        };
+                        dispatch(addToQueue(queueSongData));
+                        setQueueVisible(true);
+                        console.log(`[Songs] Song added to queue successfully`);
+                    }
+                    setOptionsVisible(false);
+                }}
+            />
+
+            {/* Queue Modal */}
+            <Queue
+                visible={queueVisible}
+                currentSong={currentlyPlayingSong}
+                upcomingSongs={allQueueSongs}
+                onClose={() => setQueueVisible(false)}
+                onPlay={(song) => {
+                    const durationInSeconds = typeof song.duration === 'string'
+                        ? parseInt(song.duration, 10)
+                        : song.duration;
+                    const minutes = Math.floor(durationInSeconds / 60);
+                    const seconds = durationInSeconds % 60;
+                    const formattedDuration = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+                    navigation.navigate('Player', {
+                        song: {
+                            id: song.id,
+                            title: song.title,
+                            artist: song.artist,
+                            image: song.image,
+                            duration: durationInSeconds,
+                            downloadUrl: song.downloadUrl, // Include downloadUrl for quality selection
+                        }
+                    });
+                    setQueueVisible(false);
+                }}
+                onRemoveFromQueue={(index) => {
+                    dispatch(removeFromQueue(index));
+                }}
             />
         </View>
     );

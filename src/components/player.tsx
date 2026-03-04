@@ -15,19 +15,25 @@ import {
 import Sound from 'react-native-sound';
 import { Entypo, FontAwesome5, FontAwesome6, Fontisto, Ionicons, MaterialIcons, SimpleLineIcons } from "@expo/vector-icons";
 import AntDesign from "@expo/vector-icons/AntDesign";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { useNavigation, useRoute, useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import Feather from '@expo/vector-icons/Feather';
 import Separator from "./seperator";
 import PlayButton from "./PlayButton";
+import Queue from '../Modal_Component/Queue';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
 import { useTheme } from '../theme/ThemeContext';
 import type { RootState } from '../store';
-import { setSong, togglePlay, setTime, seek, toggleFavorite, setActiveAudioUrl, setCurrentQuality, setAvailableQualities } from '../store/playerSlice';
+import { setSong, togglePlay, setIsPlaying, setTime, seek, toggleFavorite, setActiveAudioUrl, setCurrentQuality, setAvailableQualities, resetPlayback } from '../store/playerSlice';
+import AudioManager from '../utils/audioManager';
+import DownloadManager from '../utils/downloadManager';
+import { addDownloadedSong, updateDownloadProgress, markSongAsDownloaded, markDownloadFailed } from '../store/downloadsSlice';
 
 import { selectAudioUrlByNetwork, getAvailableQualities, getBestAudioUrl } from '../utils/audioHelper';
 import { addFavorite, removeFavorite } from '../store/favoritesSlice';
+import { selectQueueSongs, selectCurrentQueueIndex } from '../store/selectors/queueSelectors';
+import { setCurrentQueueIndex, removeFromQueue } from '../store/queueSlice';
 const { width } = Dimensions.get("window");
 
 interface Song {
@@ -61,17 +67,136 @@ const Player: React.FC<PlayerProps> = ({
         availableQualities,
         currentAudioUrl,
     } = useAppSelector((state: any) => state.player);
+    
+    // Get queue songs and current index for auto-play
+    const queueSongs = useAppSelector(selectQueueSongs);
+    const queueIndex = useAppSelector(selectCurrentQueueIndex);
+    
+    // Get downloads to check for local files
+    const downloads = useAppSelector((state: any) => {
+        const downloadSongs = state.downloads?.songs;
+        return Array.isArray(downloadSongs) ? downloadSongs : [];
+    });
 
-    console.log('[Player] Current state - Song:', currentSong?.id, 'URL:', currentAudioUrl ? 'SET' : 'NULL', 'Playing:', isPlaying);
+    // State declarations - must be before effects that use them
+    const [isSelectingQuality, setIsSelectingQuality] = useState(false);
+    const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+    const [duration, setDuration] = useState(0);
+    const [soundLoaded, setSoundLoaded] = useState(false);
+    const [showQueueModal, setShowQueueModal] = useState(false);
+    const [showOptionsMenu, setShowOptionsMenu] = useState(false);
+
+    // Track if song was set from queue auto-play (not from route params)
+    const isQueueAutoPlayRef = useRef<boolean>(false);
+    
+    // Use focus effect to detect navigation to Player with new song params
+    useFocusEffect(
+        React.useCallback(() => {
+            console.log('[Player] Screen focused, route.params:', {
+                songId: route.params?.song?.id,
+                skipSync: route.params?.skipSync
+            });
+            
+            // Skip if play button set skipSync flag (already dispatched setSong)
+            if (route.params?.skipSync) {
+                console.log('[Player] Skipping focus sync (play button already set song)');
+                return;
+            }
+            
+            if (isQueueAutoPlayRef.current) {
+                console.log('[Player] Focus detected but isQueueAutoPlayRef is true, skipping');
+                return;
+            }
+            
+            const paramSong = route.params?.song;
+            if (paramSong && paramSong.id !== currentSong?.id) {
+                console.log('[Player] New song in route params (from focus), setting it:', paramSong.title);
+                dispatch(setSong(paramSong));
+            }
+        }, [route.key, currentSong?.id, dispatch])
+    );
 
     // if we got a song via props/route and it's different, set it
+    // But skip if we just auto-played from queue to avoid resetting it
     useEffect(() => {
+        console.log('[Player] Route sync effect triggered');
+        console.log('[Player] song from route:', song ? { id: song.id, title: song.title, hasDownloadUrl: !!song.downloadUrl } : 'NULL');
+        console.log('[Player] currentSong:', currentSong ? { id: currentSong.id, title: currentSong.title } : 'NULL');
+        
+        if (isQueueAutoPlayRef.current) {
+            console.log('[Player] Skipping route sync because isQueueAutoPlayRef is true');
+            isQueueAutoPlayRef.current = false; // Reset flag
+            return;
+        }
+        
         if (song && song.id !== currentSong?.id) {
-            console.log('[Player] Setting song:', song.id, song.title);
-            console.log('[Player] Song has downloadUrl?', !!song.downloadUrl);
+            console.log('[Player] Dispatching setSong with:', song);
             dispatch(setSong(song));
         }
-    }, [song, currentSong, dispatch]);
+    }, [song?.id, dispatch]);
+
+    // Load audio URL when song changes
+    useEffect(() => {
+        if (!currentSong) {
+            console.log('[Player] No current song, skipping audio URL load');
+            return;
+        }
+
+        if (currentAudioUrl) {
+            console.log('[Player] Audio URL already set, skipping load');
+            return;
+        }
+
+        console.log('[Player] Loading audio URL for song:', currentSong.title);
+        setIsLoadingAudio(true);
+
+        const loadAudioUrl = async () => {
+            try {
+                // Check if we have a downloaded version of this song
+                const downloadedVersion = downloads && downloads.length > 0 
+                    ? downloads.find((d: any) => d && d.id === currentSong.id && d.status === 'completed' && d.filePath)
+                    : null;
+                
+                if (downloadedVersion && downloadedVersion.filePath) {
+                    console.log('[Player] Using local downloaded file:', downloadedVersion.filePath);
+                    dispatch(setActiveAudioUrl(downloadedVersion.filePath));
+                    dispatch(setCurrentQuality('local'));
+                    setIsLoadingAudio(false);
+                    return;
+                }
+
+                // Otherwise, load from network
+                console.log('[Player] Calling selectAudioUrlByNetwork for:', currentSong.id);
+                const result = await selectAudioUrlByNetwork(currentSong);
+                console.log('[Player] Audio URL result:', { 
+                    hasUrl: !!result.url, 
+                    quality: result.quality,
+                    speed: result.speed,
+                    urlPreview: result.url ? result.url.substring(0, 50) : 'NONE'
+                });
+                
+                if (result.url) {
+                    dispatch(setActiveAudioUrl(result.url));
+                    if (result.quality) {
+                        dispatch(setCurrentQuality(result.quality));
+                    }
+                } else {
+                    console.warn('[Player] No audio URL available for song:', currentSong.title);
+                }
+            } catch (error) {
+                console.error('[Player] Error loading audio URL:', error);
+            } finally {
+                setIsLoadingAudio(false);
+            }
+        };
+
+        loadAudioUrl();
+    }, [currentSong?.id, downloads, dispatch]);
+
+    // Reset next song trigger flag when song changes
+    useEffect(() => {
+        nextSongTriggeredRef.current = false;
+    }, [currentSong?.id]);
 
     // fallback default if still missing
     const default_song: Song = {
@@ -82,261 +207,383 @@ const Player: React.FC<PlayerProps> = ({
         duration: 0,
     };
     const activeSong = currentSong || default_song;
-    
-    console.log('[Player] Active song:', activeSong.id, activeSong.title);
-    console.log('[Player] Active song downloadUrl:', activeSong.downloadUrl ? 'EXISTS' : 'MISSING', 
-                'Type:', typeof activeSong.downloadUrl,
-                'Is array?', Array.isArray(activeSong.downloadUrl),
-                'Length:', Array.isArray(activeSong.downloadUrl) ? activeSong.downloadUrl.length : 'N/A');
 
     // Ensure image is a valid string URL
     const imageUrl = activeSong && typeof activeSong.image === 'string' ? activeSong.image : "https://via.placeholder.com/300";
 
     const formatTime = (seconds: number) => {
         const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
+        const secs = Math.floor(seconds % 60);
         return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     };
 
     // Handle seek on progress bar press
     const handleSeek = (event: any) => {
         const { locationX } = event.nativeEvent;
-        const progressBarWidth = width - 32; // Account for horizontal padding
+        const progressBarWidth = width - 32;
         const percentage = Math.max(0, Math.min(100, (locationX / progressBarWidth) * 100));
         const newTime = (percentage / 100) * activeSong.duration;
-        dispatch(setTime(Math.floor(newTime)));
+        const seekTime = Math.floor(newTime);
+        
+        // Seek audio immediately
+        if (soundRef.current) {
+            try {
+                soundRef.current.setCurrentTime(seekTime);
+            } catch (e) {
+                // Seek error
+            }
+        }
+        // Update Redux
+        dispatch(setTime(seekTime));
     };
 
-    const [isSelectingQuality, setIsSelectingQuality] = useState(false);
-    const [isLoadingAudio, setIsLoadingAudio] = useState(false);
-    const [progress, setProgress] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const [soundLoaded, setSoundLoaded] = useState(false);
+    // Use Redux currentTime instead of local progress for persistent state across screens
+    const progress = currentTime;
     
     // Use ref to store Sound instance
     const soundRef = useRef<any>(null);
     const progressIntervalRef = useRef<any>(null);
+    const audioManager = AudioManager.getInstance();
     
-    // Load audio when URL changes
+    // Track if we've already triggered next song for current completion
+    const nextSongTriggeredRef = useRef<boolean>(false);
+    
+    // Get sound reference from AudioManager and set duration
+    // The actual sound creation is handled by useAudioPlayback hook in App.tsx
     useEffect(() => {
         if (!currentAudioUrl) {
-            console.log('[AudioEffect] No audio URL provided');
             setSoundLoaded(false);
             return;
         }
-        
-        console.log('[AudioEffect] Loading audio URL:', currentAudioUrl);
-        console.log('[AudioEffect] URL type:', typeof currentAudioUrl);
-        console.log('[AudioEffect] URL length:', currentAudioUrl.length);
-        setSoundLoaded(false);
-        
-        // Clean up previous sound if exists
-        if (soundRef.current) {
+
+        // Get existing sound from AudioManager (created by useAudioPlayback)
+        const sound = audioManager.getSound(currentAudioUrl);
+        if (sound) {
+            soundRef.current = sound;
             try {
-                soundRef.current.stop(() => {
-                    soundRef.current?.release();
-                    soundRef.current = null;
-                });
+                const dur = sound.getDuration();
+                setDuration(dur);
+                setSoundLoaded(true);
             } catch (e) {
-                console.warn('[AudioEffect] Error stopping previous sound:', e);
-                soundRef.current = null;
+                setSoundLoaded(true);
             }
         }
-        
-        // Create new sound with proper error handling
-        const newSound = new Sound(
-            currentAudioUrl,
-            '',
-            (error: any) => {
-                if (error) {
-                    console.error('[AudioEffect] Failed to load sound');
-                    console.error('[AudioEffect] Error:', JSON.stringify(error));
-                    setSoundLoaded(false);
-                    return;
-                }
-                console.log('[AudioEffect] Sound loaded successfully');
-                try {
-                    const dur = newSound.getDuration();
-                    console.log('[AudioEffect] Duration:', dur);
-                    const channels = newSound.getNumberOfChannels?.();
-                    console.log('[AudioEffect] Channels:', channels);
-                    setDuration(dur);
-                    setProgress(0);
-                    setSoundLoaded(true);
-                } catch (e) {
-                    console.error('[AudioEffect] Error getting audio info:', e);
-                    setSoundLoaded(true);
-                }
-            }
-        );
-        
-        soundRef.current = newSound;
-    }, [currentAudioUrl]);
+    }, [currentAudioUrl, audioManager]);
     
-    // Update progress and sync with Redux
+    // Continuously sync audio progress to Redux for smooth playback and persistence
     useEffect(() => {
-        if (!soundRef.current) return;
+        if (!soundRef.current || !isPlaying) {
+            if (progressIntervalRef.current) {
+                clearInterval(progressIntervalRef.current);
+                progressIntervalRef.current = null;
+            }
+            return;
+        }
         
+        // Update progress at comfortable intervals for smooth UX without jank (every 500ms)
         const updateProgress = () => {
             if (soundRef.current && isPlaying) {
-                soundRef.current.getCurrentTime((currentTime: number) => {
-                    setProgress(currentTime);
-                    dispatch(setTime(Math.floor(currentTime)));
+                soundRef.current.getCurrentTime((audioTime: number) => {
+                    dispatch(setTime(Math.floor(audioTime)));
                 });
             }
         };
         
-        if (isPlaying) {
-            progressIntervalRef.current = setInterval(updateProgress, 500);
-        }
+        updateProgress();
+        progressIntervalRef.current = setInterval(updateProgress, 500);
         
         return () => {
             if (progressIntervalRef.current) {
                 clearInterval(progressIntervalRef.current);
+                progressIntervalRef.current = null;
             }
         };
     }, [isPlaying, dispatch]);
     
-    // Calculate progress percentage
-    const progressPercentage = duration > 0 ? (progress / duration) * 100 : 0;
+    // Calculate progress percentage from Redux state
+    const progressPercentage = duration > 0 ? (currentTime / duration) * 100 : 0;
+
+    // Detect song completion and auto-play next from queue
+    useEffect(() => {
+        if (!isPlaying || duration === 0 || currentTime === 0) {
+            return;
+        }
+
+        // Check if song has finished (within 1 second of end)
+        const isFinished = duration > 0 && currentTime >= duration - 1;
+        
+        if (isFinished && !nextSongTriggeredRef.current) {
+            console.log('[Player] Current song finished. Checking queue for next song...');
+            console.log('[Player] Queue state - queueSongs:', queueSongs?.length || 0, 'queueIndex:', queueIndex);
+            nextSongTriggeredRef.current = true; // Mark as triggered to avoid duplicate calls
+            
+            // If queue has songs, play the next one
+            if (queueSongs && queueSongs.length > 0) {
+                console.log('[Player] Queue has', queueSongs.length, 'songs, current index:', queueIndex);
+                
+                // Determine next index
+                // If we're not currently playing from the queue (queueIndex < 0), start at 0
+                // Otherwise, go to the next song
+                let nextIndex = queueIndex < 0 ? 0 : queueIndex + 1;
+                console.log('[Player] Next index would be:', nextIndex);
+                
+                if (nextIndex < queueSongs.length) {
+                    const nextSong = queueSongs[nextIndex];
+                    console.log(`[Player] Auto-playing next song from queue (index ${nextIndex}): ${nextSong.title}`);
+                    
+                    // Mark that we're setting song from queue auto-play
+                    isQueueAutoPlayRef.current = true;
+                    
+                    // Remove the completed song from queue (if it was from queue)
+                    if (queueIndex >= 0) {
+                        console.log(`[Player] Removing completed song at index ${queueIndex} from queue`);
+                        dispatch(removeFromQueue(queueIndex));
+                    }
+                    
+                    // Update queue index - after removal, next song index stays the same
+                    const newIndex = queueIndex >= 0 ? queueIndex : 0;
+                    dispatch(setCurrentQueueIndex(newIndex));
+                    
+                    // Set the next song as current
+                    dispatch(setSong({
+                        id: nextSong.id,
+                        title: nextSong.title,
+                        artist: nextSong.artist,
+                        image: nextSong.image,
+                        duration: nextSong.duration,
+                        downloadUrl: nextSong.downloadUrl,
+                    } as any));
+                    
+                    // Reset playback time
+                    dispatch(setTime(0));
+                    
+                    // Navigate to Player screen if not already there
+                    if (route.name !== 'Player') {
+                        navigation.navigate('Player', {
+                            song: {
+                                id: nextSong.id,
+                                title: nextSong.title,
+                                artist: nextSong.artist,
+                                image: nextSong.image,
+                                duration: nextSong.duration,
+                                downloadUrl: nextSong.downloadUrl,
+                            }
+                        });
+                    }
+                    
+                    // Get audio URL for next song
+                    try {
+                        selectAudioUrlByNetwork({
+                            id: nextSong.id,
+                            name: nextSong.title,
+                            artists: { primary: [{ name: nextSong.artist }] },
+                            downloadUrl: nextSong.downloadUrl,
+                        } as any).then((result) => {
+                            if (result.url) {
+                                dispatch(setActiveAudioUrl(result.url));
+                                dispatch(setCurrentQuality(result.quality));
+                                console.log(`[Player] Audio URL loaded for next song, quality: ${result.quality}`);
+                            }
+                        }).catch((error) => {
+                            console.log(`[Player] Error loading audio URL for next song: ${error}`);
+                            // Try best URL as fallback
+                            const fallbackUrl = getBestAudioUrl({
+                                downloadUrl: nextSong.downloadUrl,
+                            } as any);
+                            if (fallbackUrl) {
+                                dispatch(setActiveAudioUrl(fallbackUrl));
+                                dispatch(setCurrentQuality('high'));
+                            }
+                        });
+                    } catch (error) {
+                        console.log(`[Player] Exception getting audio URL: ${error}`);
+                    }
+                } else {
+                    console.log('[Player] No more songs in queue. nextIndex:', nextIndex, 'queueLength:', queueSongs.length);
+                }
+            } else {
+                console.log('[Player] Queue is empty or undefined. queueSongs:', queueSongs?.length || 'undefined');
+            }
+        } else if (!isFinished) {
+            // Reset the flag when song is no longer finished
+            nextSongTriggeredRef.current = false;
+        }
+    }, [currentTime, duration, isPlaying, queueSongs, queueIndex, dispatch, route.name, navigation]);
+
+    // Calculate buffering time based on selected quality
+    const getBufferingTime = (quality: string): number => {
+        // More buffering for lower quality (slower download)
+        const bufferingMap: Record<string, number> = {
+            '12kbps': 3000,   // 3 seconds for very low quality
+            '48kbps': 2500,   // 2.5 seconds for low quality
+            '96kbps': 2000,   // 2 seconds for medium quality
+            '160kbps': 1500,  // 1.5 seconds for high quality
+            '320kbps': 1000,  // 1 second for highest quality
+        };
+        return bufferingMap[quality] || 2000; // Default 2 seconds
+    };
 
     const handlePlayPress = async () => {
-        console.log('[Player] Play pressed - Song loaded:', !!activeSong, 'Sound ready:', !!soundRef.current);
-        console.log('[Player] Current audio URL:', currentAudioUrl ? currentAudioUrl.substring(0, 100) + '...' : 'NULL');
+        console.log('[Player] handlePlayPress called');
+        console.log('[Player] activeSong:', activeSong?.title);
+        console.log('[Player] soundRef.current:', soundRef.current ? 'EXISTS' : 'NULL');
+        console.log('[Player] isLoadingAudio:', isLoadingAudio);
         
         if (activeSong && !soundRef.current && !isLoadingAudio) {
+            console.log('[Player] Audio not loaded yet, loading it first');
             // Audio not loaded yet, load it first with automatic quality selection
-            console.log('[Player] Loading audio for song:', activeSong.id, activeSong.title);
             setIsLoadingAudio(true);
             try {
-                console.log('[Player] Getting available qualities...');
                 // Set available qualities
                 const available = getAvailableQualities(activeSong);
-                console.log('[Player] Available qualities:', available);
                 dispatch(setAvailableQualities(available));
 
-                console.log('[Player] Measuring network speed and selecting quality...');
                 // Automatically select quality based on network speed
                 const result = await selectAudioUrlByNetwork(activeSong);
-                console.log('[Player] Auto-selected quality:', result.quality, 'at', result.speed, 'kbps');
+                console.log('[Player] Selected quality:', result.quality);
                 
                 if (result.url) {
-                    console.log('[Player] Selected URL:', result.url.substring(0, 50) + '...');
-                    console.log('[Player] Setting audio URL:', result.url.substring(0, 50) + '...');
                     dispatch(setActiveAudioUrl(result.url));
                     dispatch(setCurrentQuality(result.quality));
                     
-                    // Wait a bit for audio to load, then play
-                    console.log('[Player] Waiting 500ms for audio load...');
+                    // Wait for buffering based on selected quality
+                    const bufferingTime = getBufferingTime(result.quality);
+                    console.log('[Player] Buffering for', bufferingTime, 'ms');
                     setTimeout(() => {
-                        console.log('[Player] Dispatching togglePlay');
+                        console.log('[Player] Buffering done, toggling play');
                         dispatch(togglePlay());
-                    }, 500);
-                } else {
-                    console.error('[Player] No audio URL found from selectAudioUrlByNetwork');
+                    }, bufferingTime);
                 }
             } catch (e) {
-                console.error('[Player] Error during quality selection:', e);
+                console.log('[Player] Error loading audio:', e);
                 // Fallback to best URL if network speed measurement fails
                 try {
-                    console.log('[Player] Falling back to highest available quality...');
                     const fallbackUrl = getBestAudioUrl(activeSong);
                     if (fallbackUrl) {
                         dispatch(setActiveAudioUrl(fallbackUrl));
                         dispatch(setCurrentQuality('high'));
+                        const bufferingTime = getBufferingTime('160kbps');
                         setTimeout(() => {
                             dispatch(togglePlay());
-                        }, 500);
+                        }, bufferingTime);
                     }
                 } catch (fallbackError) {
-                    console.error('[Player] Fallback also failed:', fallbackError);
+                    // Error fallback
                 }
             } finally {
                 setIsLoadingAudio(false);
             }
         } else if (soundRef.current) {
+            console.log('[Player] Audio already loaded, toggling play');
             // Audio already loaded, just toggle play/pause
-            console.log('[Player] Audio already loaded, toggling play/pause');
             dispatch(togglePlay());
+        } else {
+            console.log('[Player] Unable to play - soundRef is null and audio is loading');
+        }
+    };
+
+    const handleDownload = async () => {
+        if (!activeSong || !activeSong.downloadUrl || activeSong.downloadUrl.length === 0) {
+            console.log('[Player] No download URL available for song');
+            return;
+        }
+
+        // Get the best audio URL for download
+        const downloadUrl = Array.isArray(activeSong.downloadUrl) ? activeSong.downloadUrl[0] : activeSong.downloadUrl;
+        if (!downloadUrl) {
+            console.log('[Player] No valid download URL');
+            return;
+        }
+
+        // Create a safe filename
+        const fileName = `${activeSong.id}-${activeSong.title.replace(/[^a-zA-Z0-9]/g, '_')}.mp3`;
+
+        try {
+            // Add song to downloads with initial progress
+            dispatch(addDownloadedSong({
+                id: activeSong.id,
+                title: activeSong.title,
+                artist: activeSong.artist,
+                image: activeSong.image,
+                duration: activeSong.duration,
+                downloadUrl: activeSong.downloadUrl,
+                downloadedAt: Date.now(),
+            }));
+
+            console.log('[Player] Starting download for:', activeSong.title);
+
+            // Start the actual download
+            const downloadManager = DownloadManager.getInstance();
+            const result = await downloadManager.download({
+                url: downloadUrl,
+                fileName,
+                onProgress: (progress) => {
+                    console.log(`[Player] Download progress for ${activeSong.title}: ${progress}%`);
+                    dispatch(updateDownloadProgress({
+                        id: activeSong.id,
+                        progress: Math.round(progress),
+                    }));
+                },
+            });
+
+            if (result.success && result.filePath) {
+                console.log('[Player] Download completed:', result.filePath);
+                dispatch(markSongAsDownloaded({
+                    id: activeSong.id,
+                    filePath: result.filePath,
+                }));
+            } else {
+                console.error('[Player] Download failed:', result.error);
+                dispatch(markDownloadFailed({
+                    id: activeSong.id,
+                    error: result.error || 'Unknown error',
+                }));
+            }
+
+            setShowOptionsMenu(false);
+        } catch (error: any) {
+            console.error('[Player] Error starting download:', error);
+            dispatch(markDownloadFailed({
+                id: activeSong.id,
+                error: error.message || 'Download error',
+            }));
         }
     };
 
 
-    // Sync play/pause state with sound
+    // Cleanup on unmount - preserve audio for background playback
     useEffect(() => {
-        console.log('[PlayPauseEffect] isPlaying:', isPlaying, 'Sound ready:', !!soundRef.current, 'Loaded:', soundLoaded);
         
-        if (!soundRef.current) {
-            console.log('[Audio] Sound object not created yet');
-            return;
-        }
-        
-        if (!soundLoaded) {
-            console.log('[Audio] Sound not fully loaded yet, waiting...');
-            return;
-        }
-        
-        try {
-            if (isPlaying) {
-                console.log('[Audio] Starting playback from progress:', progress);
-                console.log('[Audio] Sound object exists:', !!soundRef.current);
-                
-                // The callback in react-native-sound returns true when playback finishes
-                soundRef.current.play((success: boolean) => {
-                    if (success) {
-                        console.log('[Audio] Playback finished successfully');
-                    } else {
-                        console.error('[Audio] Playback failed or stopped');
-                        // Log available methods to help debug
-                        try {
-                            const methods = Object.getOwnPropertyNames(soundRef.current || {}).filter(k => typeof (soundRef.current as any)[k] === 'function');
-                            console.log('[Audio] Available methods:', methods.join(', '));
-                        } catch (e) {
-                            console.log('[Audio] Could not list methods');
-                        }
-                    }
-                });
-                
-                console.log('[Audio] Play method called');
-            } else {
-                console.log('[Audio] Pausing playback');
-                if (soundRef.current && typeof soundRef.current.pause === 'function') {
-                    soundRef.current.pause();
-                }
-            }
-        } catch (err) {
-            console.error('[Audio] Error with playback:', err);
-        }
-    }, [isPlaying, soundLoaded]);
-
-    // Handle seeking when time is manually changed
-    useEffect(() => {
-        if (soundRef.current && currentTime !== Math.floor(progress)) {
-            console.log('[SeekEffect] Seeking to:', currentTime, 'seconds');
-            try {
-                soundRef.current.setCurrentTime(currentTime);
-                setProgress(currentTime);
-            } catch (err) {
-                console.error('[SeekEffect] Error seeking:', err);
-            }
-        }
-    }, [currentTime]);
-
-    // Cleanup on unmount
-    useEffect(() => {
-        console.log('[Cleanup] Component unmounting...');
         return () => {
-            console.log('[Cleanup] Releasing resources');
+            // Only clear component-local intervals, don't clear audio from AudioManager
             if (progressIntervalRef.current) {
                 clearInterval(progressIntervalRef.current);
+                progressIntervalRef.current = null;
             }
-            if (soundRef.current) {
-                soundRef.current.stop(() => {
-                    soundRef.current?.release();
-                });
-            }
+            // Don't set soundRef to null - let it keep reference
+            // AudioManager will maintain the sound object
         };
     }, []);
+
+    // Helper function to seek audio and sync Redux
+    const handleAudioSeek = (seekTime: number) => {
+        const clampedTime = Math.max(0, Math.min(activeSong.duration, seekTime));
+        if (soundRef.current) {
+            try {
+                soundRef.current.setCurrentTime(clampedTime);
+            } catch (e) {
+                // Seek error
+            }
+        }
+        dispatch(setTime(Math.floor(clampedTime)));
+    };
+
+    // Handle queue song selection - play immediately
+    const handleQueueSongSelect = (song: Song) => {
+        console.log('[Player] Queue song selected:', song.title);
+        dispatch(setSong(song));
+        dispatch(setIsPlaying(true));
+    };
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
@@ -345,17 +592,35 @@ const Player: React.FC<PlayerProps> = ({
                 <TouchableOpacity onPress={() => navigation.goBack()}>
                     <Feather name="arrow-left" size={24} color={theme.text} />
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => {
-                    dispatch(toggleFavorite());
-                    if (!isFavorite && activeSong) {
-                      dispatch(addFavorite(activeSong));
-                    } else if (isFavorite && activeSong) {
-                      dispatch(removeFavorite(activeSong.id));
-                    }
-                  }}>
+                <TouchableOpacity onPress={() => setShowOptionsMenu(!showOptionsMenu)}>
                     <AntDesign name="ellipsis" size={12} color={theme.text} style={{ borderWidth: 1, borderColor: theme.text, borderRadius: 24, padding: 5, }} />
                 </TouchableOpacity>
             </View>
+
+            {/* Options Menu Modal */}
+            <Modal
+                transparent
+                visible={showOptionsMenu}
+                animationType="fade"
+                onRequestClose={() => setShowOptionsMenu(false)}
+            >
+                <TouchableOpacity 
+                    style={{ flex: 1 }}
+                    onPress={() => setShowOptionsMenu(false)}
+                >
+                    <View style={styles.menuOverlay}>
+                        <TouchableOpacity 
+                            style={[styles.menuItem, { backgroundColor: theme.background, borderColor: theme.text }]}
+                            onPress={() => {
+                                handleDownload();
+                            }}
+                        >
+                            <Ionicons name="download" size={18} color={theme.text} />
+                            <Text style={{ color: theme.text, marginLeft: 12, fontSize: 16 }}>Download</Text>
+                        </TouchableOpacity>
+                    </View>
+                </TouchableOpacity>
+            </Modal>
 
             {/* Album Cover */}
             <View style={styles.coverContainer}>
@@ -388,18 +653,18 @@ const Player: React.FC<PlayerProps> = ({
                     />
                 </TouchableOpacity>
                 <View style={styles.timeContainer}>
-                    <Text style={[styles.time, { color: theme.text }]}>{formatTime(currentTime)}</Text>
-                    <Text style={[styles.time, { color: theme.text }]}>{formatTime(activeSong.duration)}</Text>
+                    <Text style={[styles.time, { color: theme.text }]}>{formatTime(progress)}</Text>
+                    <Text style={[styles.time, { color: theme.text }]}>{formatTime(duration)}</Text>
                 </View>
             </View>
 
             {/* Controls */}
             <View style={styles.controlsContainer}>
-                <TouchableOpacity onPress={() => dispatch(setTime(Math.max(0, currentTime - 15)))}>
+                <TouchableOpacity onPress={() => handleAudioSeek(currentTime - 15)}>
                     <AntDesign name="step-backward" size={24} color={theme.text} />
                 </TouchableOpacity>
 
-                <TouchableOpacity onPress={() => dispatch(setTime(Math.max(0, currentTime - 10)))}>
+                <TouchableOpacity onPress={() => handleAudioSeek(currentTime - 10)}>
                     <MaterialIcons name="replay-10" size={24} color={theme.text} />
                 </TouchableOpacity>
 
@@ -417,11 +682,11 @@ const Player: React.FC<PlayerProps> = ({
                     />
                 )}
 
-                <TouchableOpacity onPress={() => dispatch(setTime(Math.min(activeSong.duration, currentTime + 10)))}>
+                <TouchableOpacity onPress={() => handleAudioSeek(currentTime + 10)}>
                     <MaterialIcons name="forward-10" size={24} color={theme.text} />
                 </TouchableOpacity>
 
-                <TouchableOpacity onPress={() => dispatch(setTime(Math.min(activeSong.duration, currentTime + 15)))}>
+                <TouchableOpacity onPress={() => handleAudioSeek(currentTime + 15)}>
                     <AntDesign name="step-forward" size={24} color={theme.text} />
                 </TouchableOpacity>
             </View>
@@ -440,10 +705,22 @@ const Player: React.FC<PlayerProps> = ({
                     <FontAwesome5 name="chromecast" size={24} color={theme.text} />
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.controlIcon}>
+                <TouchableOpacity 
+                    style={styles.controlIcon}
+                    onPress={() => setShowQueueModal(true)}
+                >
                     <FontAwesome5 name="ellipsis-v" size={20} color={theme.text} />
                 </TouchableOpacity>
             </View>
+
+            {/* Queue Modal */}
+            <Queue 
+                visible={showQueueModal}
+                onClose={() => setShowQueueModal(false)}
+                currentSong={currentSong}
+                upcomingSongs={queueSongs}
+                onPlay={handleQueueSongSelect}
+            />
 
             {/* Lyrics Button */}
             <TouchableOpacity style={styles.lyricsButton}>
@@ -464,6 +741,25 @@ const styles = StyleSheet.create({
         justifyContent: "space-between",
         alignItems: "center",
         paddingVertical: 16,
+    },
+    menuOverlay: {
+        position: 'absolute',
+        top: 50,
+        right: 16,
+        borderRadius: 8,
+        overflow: 'hidden',
+        elevation: 5,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 3.84,
+    },
+    menuItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderWidth: 1,
     },
     coverContainer: {
         alignItems: "center",

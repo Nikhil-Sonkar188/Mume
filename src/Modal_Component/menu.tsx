@@ -25,6 +25,7 @@ export interface MenuModalProps {
   visible: boolean;
   song?: Song;
   onClose: () => void;
+  onAddToQueue?: (song: Song) => void;
 }
 
 // valid icon names for Ionicons
@@ -47,6 +48,7 @@ const MenuModal: React.FC<MenuModalProps> = ({
   visible,
   song,
   onClose,
+  onAddToQueue,
 }) => {
   const { theme } = useTheme();
   if (!visible) return null;
@@ -95,7 +97,17 @@ const MenuModal: React.FC<MenuModalProps> = ({
 
             {/* Action list */}
             {ACTIONS.map((a) => (
-              <TouchableOpacity key={a.label} style={[styles.action]} onPress={() => { /* TODO: handle action */ }}>
+              <TouchableOpacity 
+                key={a.label} 
+                style={[styles.action]} 
+                onPress={() => {
+                  if (a.label === "Add to Playing Queue" && song && onAddToQueue) {
+                    console.log(`[MenuModal] Adding song to queue: ${song.title}`);
+                    onAddToQueue(song);
+                    onClose();
+                  }
+                }}
+              >
                 <Ionicons name={a.icon} size={20} color={theme.text} />
                 <Text style={[styles.actionText, { color: theme.text }]}>{a.label}</Text>
               </TouchableOpacity>

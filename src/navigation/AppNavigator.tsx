@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useTheme } from '../theme/ThemeContext';
 import { View, TouchableOpacity, StyleSheet, Text } from 'react-native';
+import { BlurView } from 'expo-blur';
 import Foundation from '@expo/vector-icons/Foundation';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
@@ -15,6 +16,9 @@ import Search from '../components/Search';
 import AlbumDetailsScreen from '../components/Album_details';
 import Player from '../components/player';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MiniPlayer } from '../components/MiniPlayer';
+import { useAppSelector } from '../store/hooks';
+import { selectCurrentSong } from '../store/selectors';
 
 
 const Stack = createNativeStackNavigator();
@@ -36,9 +40,10 @@ function HomeStack() {
   );
 }
 
-function MainContent() {
+function MainContent({ navigation }: any) {
   const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<'Home' | 'Favorites' | 'Playlist' | 'Settings'>('Home');
+  const currentSong = useAppSelector(selectCurrentSong);
 
   const renderContent = () => {
     switch (activeTab) {
@@ -53,12 +58,25 @@ function MainContent() {
     }
   };
 
+  const handleMiniPlayerPress = () => {
+    if (currentSong) {
+      navigation.navigate('Player', { song: currentSong });
+    }
+  };
+
   return (
     <>
       <View style={[styles.content, { backgroundColor: isDark ? '#181A20' : '#fff' }]}>
         {renderContent()}
       </View>
-      <View style={[styles.tabBar, { backgroundColor: isDark ? '#181A20' : '#fff' }]}>
+
+      {/* Mini Player - Shows when a song is loaded */}
+      {currentSong && (
+        <MiniPlayer onPress={handleMiniPlayerPress} />
+      )}
+
+      {/* Tab Navigation */}
+      <BlurView intensity={90} style={[styles.tabBar, { backgroundColor: isDark ? 'rgba(24, 26, 32, 0.9)' : 'rgba(255, 255, 255, 0.9)' }]}>
         <TabButton
           label="Home"
           iconName="home"
@@ -91,7 +109,7 @@ function MainContent() {
           onPress={() => setActiveTab('Settings')}
           isDark={isDark}
         />
-      </View>
+      </BlurView>
     </>
   );
 }
@@ -109,10 +127,30 @@ export default function AppNavigator() {
             headerShown: false,
           }}
         >
-          <RootStack.Screen name="MainContent" component={MainContent} />
-          <RootStack.Screen name="Search" component={Search} />
-          <RootStack.Screen name="AlbumDetails" component={AlbumDetailsScreen} />
-          <RootStack.Screen name="Player" component={Player} />
+          <RootStack.Group>
+            <RootStack.Screen 
+              name="MainContent" 
+              component={MainContent}
+            />
+            <RootStack.Screen 
+              name="Search" 
+              component={Search}
+              options={{ 
+                presentation: 'modal'
+              }}
+            />
+            <RootStack.Screen 
+              name="AlbumDetails" 
+              component={AlbumDetailsScreen}
+            />
+          </RootStack.Group>
+          {/* Player as a modal - doesn't interrupt background playback */}
+          <RootStack.Group screenOptions={{ presentation: 'modal' }}>
+            <RootStack.Screen 
+              name="Player" 
+              component={Player}
+            />
+          </RootStack.Group>
         </RootStack.Navigator>
       </NavigationContainer>
     </>
@@ -148,6 +186,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: 1,
     borderColor: '#ccc',
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    overflow: 'hidden',
   },
   tabButton: {
     flex: 1,

@@ -7,7 +7,10 @@ import { removeFavorite } from '../store/favoritesSlice';
 export default function FavoritesScreen() {
   const { theme } = useTheme();
   const dispatch = useAppDispatch();
-  const favorites = useAppSelector(state => state.favorites.songs);
+  const favorites = useAppSelector(state => {
+    const fav = state.favorites?.songs;
+    return Array.isArray(fav) ? fav : [];
+  });
 
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },

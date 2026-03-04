@@ -3,6 +3,8 @@ import themeReducer from './themeSlice';
 import searchReducer from './searchSlice';
 import playerReducer from './playerSlice';
 import favoritesReducer from './favoritesSlice';
+import queueReducer from './queueSlice';
+import downloadsReducer from './downloadsSlice';
 
 const store = configureStore({
   reducer: {
@@ -10,6 +12,8 @@ const store = configureStore({
     search: searchReducer,
     player: playerReducer,
     favorites: favoritesReducer,
+    queue: queueReducer,
+    downloads: downloadsReducer,
   },
 });
 

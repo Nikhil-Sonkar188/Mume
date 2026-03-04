@@ -40,6 +40,11 @@
     "plugins": [
       "expo-font",
       "expo-asset"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "89dc2d5e-950b-4611-bffb-81bbc2bc4fe1"
+      }
+    }
   }
 }

@@ -36,9 +36,10 @@ const slice = createSlice({
   initialState,
   reducers: {
     setSong(state, action: PayloadAction<Song>) {
+      console.log('[playerSlice] setSong called with:', action.payload.title);
       state.currentSong = action.payload;
       state.currentTime = 0;
-      state.isPlaying = false;
+      // Don't reset isPlaying - caller will set it explicitly if needed
       state.isFavorite = false;
       state.currentAudioUrl = null;
       state.currentQuality = undefined;
@@ -55,7 +56,14 @@ const slice = createSlice({
       state.availableQualities = action.payload;
     },
     togglePlay(state) {
+      console.log('[playerSlice] togglePlay called, before:', state.isPlaying);
       state.isPlaying = !state.isPlaying;
+      console.log('[playerSlice] togglePlay after:', state.isPlaying);
+    },
+    setIsPlaying(state, action: PayloadAction<boolean>) {
+      console.log('[playerSlice] setIsPlaying called with:', action.payload);
+      state.isPlaying = action.payload;
+      console.log('[playerSlice] setIsPlaying result:', state.isPlaying);
     },
     setTime(state, action: PayloadAction<number>) {
       state.currentTime = action.payload;
@@ -70,6 +78,22 @@ const slice = createSlice({
       state.isFavorite = !state.isFavorite;
     },
     clearAudioError(state) {
+      state.audioError = null;
+    },
+    skipSong(state) {
+      // Reset playback state for next song
+      state.currentTime = 0;
+      state.isPlaying = true;
+      state.currentAudioUrl = null;
+      state.currentQuality = undefined;
+      state.audioError = null;
+      console.log('[playerSlice] Skip song - reset to next');
+    },
+    resetPlayback(state) {
+      // Reset current time and prepare for new playback
+      state.currentTime = 0;
+      state.currentAudioUrl = null;
+      state.currentQuality = undefined;
       state.audioError = null;
     },
   },
@@ -111,5 +135,5 @@ const slice = createSlice({
   },
 });
 
-export const { setSong, setActiveAudioUrl, setCurrentQuality, setAvailableQualities, togglePlay, setTime, seek, toggleFavorite, clearAudioError } = slice.actions;
+export const { setSong, setActiveAudioUrl, setCurrentQuality, setAvailableQualities, togglePlay, setIsPlaying, setTime, seek, toggleFavorite, clearAudioError, skipSong, resetPlayback } = slice.actions;
 export default slice.reducer;

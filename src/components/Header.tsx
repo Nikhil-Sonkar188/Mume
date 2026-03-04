@@ -21,7 +21,7 @@ export default function Header() {
     navigation.navigate("Search");
   };
 
-  const { isDark, toggleTheme, theme } = useTheme();
+  const { theme } = useTheme();
 
   return (
     <View style={[styles.header, { backgroundColor: theme.background }]}>
@@ -35,11 +35,6 @@ export default function Header() {
         <Text style={[styles.title, { color: theme.text }]}>Mume</Text>
       </View>
 
-      <TouchableOpacity onPress={toggleTheme} style={styles.toggleButton}>
-        <Text style={{ color: theme.text, fontSize: 14 }}>
-          {isDark ? 'Light' : 'Dark'}
-        </Text>
-      </TouchableOpacity>
       <TouchableOpacity onPress={handleSearchPress}>
         <Ionicons name="search" size={24} color={theme.text} />
       </TouchableOpacity>
@@ -55,10 +50,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     marginBottom:5
-  },
-  // background is set inline using theme
-  toggleButton: {
-    padding: 8,
   },
   logo: {
     flexDirection: "row",

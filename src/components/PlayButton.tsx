@@ -12,9 +12,11 @@ interface PlayButtonProps {
     noMargin?: boolean;
     /** show pause icon instead of play icon */
     isPlaying?: boolean;
+    /** whether to show pause icon when playing (default: true). If false, always shows play icon */
+    showPauseIcon?: boolean;
 }
 
-export default function PlayButton({ onPress, style, size = 30, noMargin = false, isPlaying = false }: PlayButtonProps) {
+export default function PlayButton({ onPress, style, size = 30, noMargin = false, isPlaying = false, showPauseIcon = true }: PlayButtonProps) {
     const dynamicStyle: ViewStyle = {
         width: size,
         height: size,
@@ -48,8 +50,8 @@ export default function PlayButton({ onPress, style, size = 30, noMargin = false
             end={{ x: 1, y: 1 }}
         />
         {/* spacer view only shows when paused */}
-        {!isPlaying && <View style={{ width: spacerWidth }} />}
-        <Ionicons name={isPlaying ? "pause" : "play"} size={iconSize} color="#FFF" />
+        {!(isPlaying && showPauseIcon) && <View style={{ width: spacerWidth }} />}
+        <Ionicons name={(isPlaying && showPauseIcon) ? "pause" : "play"} size={iconSize} color="#FFF" />
     </TouchableOpacity>
   );
 }
