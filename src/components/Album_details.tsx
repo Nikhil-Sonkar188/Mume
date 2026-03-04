@@ -165,20 +165,20 @@ const AlbumDetailsScreen = () => {
         {/* Album Cover */}
         <View style={styles.coverContainer}>
           <Image
-            source={{ uri: getBestImage(album.image) }}
+            source={{ uri: getBestImage(album?.image) || 'https://via.placeholder.com/280' }}
             style={styles.cover}
           />
         </View>
 
         {/* Album Info */}
         <View style={styles.infoContainer}>
-          <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>{album.title}</Text>
+          <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>{album?.title || 'Unknown Album'}</Text>
           {/* show artist and year if available */}
-          {album.artist ? (
-            <Text style={[styles.artist, { color: theme.text }]} numberOfLines={1}>{album.artist}</Text>
+          {album?.artist ? (
+            <Text style={[styles.artist, { color: theme.text }]} numberOfLines={1}>{album?.artist}</Text>
           ) : null}
           <Text style={[styles.meta, { color: theme.text }]}> 
-            {album.year ? `${album.year}    |    ` : ''}{validSongs.length || album.songs || 0} Songs    |    {totalDuration}
+            {album?.year ? `${album.year}    |    ` : ''}{validSongs.length || album?.songs || 0} Songs    |    {totalDuration}
           </Text>
         </View>
 
@@ -214,7 +214,7 @@ const AlbumDetailsScreen = () => {
               keyExtractor={(item) => item.id}
               renderItem={({ item }) => (
                 <View style={[styles.songItem, { backgroundColor: isDark ? '#181A20' : theme.background }]}>
-                  <Image source={{ uri: item.image }} style={styles.songCover} />
+                  <Image source={{ uri: item.image || 'https://via.placeholder.com/100' }} style={styles.songCover} />
                   <View style={styles.songInfo}>
                     <Text style={[styles.songTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
                     <Text style={[styles.songArtist, { color: theme.text }]} numberOfLines={1}>{item.artist}</Text>

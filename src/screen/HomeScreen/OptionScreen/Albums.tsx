@@ -216,7 +216,7 @@ export default function AlbumsScreen() {
               style={[styles.card, { backgroundColor: theme.text === '#FFFFFF' ? '#181A20' : '#fff' }]}
               onPress={() => navigation.navigate('AlbumDetails', { album: item })}
             >
-              <Image source={{ uri: item.image }} style={styles.cover} />
+              <Image source={{ uri: item.image || 'https://via.placeholder.com/150' }} style={styles.cover} />
 
               <View style={styles.titleRow}>
                 <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>{displayTitle}</Text>

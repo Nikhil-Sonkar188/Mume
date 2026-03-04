@@ -105,7 +105,7 @@ export default function App() {
         contentContainerStyle={styles.horizontalList}
         renderItem={({ item }) => (
           <View style={styles.albumCard}>
-            <Image source={{ uri: item.image }} style={styles.albumImage} />
+            <Image source={{ uri: item.image || 'https://via.placeholder.com/150' }} style={styles.albumImage} />
             <Text style={[styles.albumTitle, { color: theme.text }]} numberOfLines={1}>
               {item.title}
             </Text>
@@ -128,7 +128,7 @@ export default function App() {
         contentContainerStyle={styles.horizontalList}
         renderItem={({ item }) => (
           <View style={styles.artistCard}>
-            <Image source={{ uri: item.image }} style={styles.artistImage} />
+            <Image source={{ uri: item.image || 'https://via.placeholder.com/150' }} style={styles.artistImage} />
             <Text style={[styles.artistName, { color: theme.text }]} numberOfLines={1}>
               {item.name}
             </Text>
@@ -146,7 +146,7 @@ export default function App() {
         contentContainerStyle={styles.horizontalList}
         renderItem={({ item }) => (
           <View style={styles.albumCard}>
-            <Image source={{ uri: item.image }} style={styles.albumImage} />
+            <Image source={{ uri: item.image || 'https://via.placeholder.com/150' }} style={styles.albumImage} />
             <Text style={[styles.albumTitle, { color: theme.text }]} numberOfLines={1}>
               {item.title}
             </Text>

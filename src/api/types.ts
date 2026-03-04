@@ -1,6 +1,6 @@
 export interface DownloadUrl {
   quality: string;
-  link: string;
+  url: string;
 }
 
 export interface ImageUrl {

@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useNavigation } from "@react-navigation/native";
@@ -24,9 +24,14 @@ export default function Header() {
   const { isDark, toggleTheme, theme } = useTheme();
 
   return (
-    <View style={[styles.header, { backgroundColor: theme.background }]}> 
+    <View style={[styles.header, { backgroundColor: theme.background }]}>
       <View style={styles.logo}>
-        <Ionicons name="musical-notes" size={28} color="#FF7A00" />
+        {/* <Ionicons name="musical-notes" size={28} color="#FF7A00" /> */}
+        <Image
+          source={require("../../assets/icon/mume.png")}
+          style={styles.logoIcon}
+          resizeMode="contain"
+        />
         <Text style={[styles.title, { color: theme.text }]}>Mume</Text>
       </View>
 
@@ -49,7 +54,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingTop: 12,
-    marginBottom: 16
+    marginBottom:5
   },
   // background is set inline using theme
   toggleButton: {
@@ -64,5 +69,10 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: "700",
     color: "#000",
+  },
+
+  logoIcon: {
+    width: 60,
+    height: 60,
   },
 });

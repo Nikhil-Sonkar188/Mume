@@ -250,7 +250,7 @@ export default function ArtistsScreen() {
                             activeOpacity={0.7}
                             onPress={() => navigation.navigate('AlbumDetails', { album: item })}
                         >
-                            <Image source={{ uri: item.image }} style={styles.avatar} />
+                            <Image source={{ uri: item.image || 'https://via.placeholder.com/100' }} style={styles.avatar} />
 
                             <View style={styles.artistInfo}>
                                 <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>

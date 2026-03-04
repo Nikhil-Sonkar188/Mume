@@ -17,8 +17,11 @@ import MenuModal, { Song } from "../../../Modal_Component/menu";
 import { SORT_OPTIONS } from "../../../Constants/filter";
 import Separator from "../../../components/seperator";
 import { searchSongs } from "../../../api/search";
+import type { DownloadUrl } from "../../../api/types";
+
 interface SongData extends Song {
     durationSeconds?: number;
+    downloadUrl?: DownloadUrl[];
 }
 
 export default function App() {
@@ -49,11 +52,22 @@ export default function App() {
             setError(null);
             
             const response = await searchSongs("a", pageNum);
+            console.log('[fetchSongs] API response received:', response);
+            console.log('[fetchSongs] response.data type:', typeof response.data, 'Is array?', Array.isArray(response.data));
             
             // Handle the API response structure - data might be an array or nested
             const songList = Array.isArray(response.data) 
                 ? response.data 
                 : (response.data as any)?.results || [];
+            
+            console.log('[fetchSongs] songList length:', songList.length);
+            
+            if (songList.length > 0) {
+                console.log('[fetchSongs] First song:', songList[0]);
+                console.log('[fetchSongs] First song has downloadUrl?', !!songList[0].downloadUrl);
+                console.log('[fetchSongs] First song downloadUrl type:', typeof songList[0].downloadUrl);
+                console.log('[fetchSongs] First song downloadUrl:', songList[0].downloadUrl);
+            }
             
             if (songList && songList.length > 0) {
                 // Format songs
@@ -104,6 +118,7 @@ export default function App() {
                             duration: formattedDuration,
                             image: imageUrl,
                             durationSeconds: durationInSeconds,
+                            downloadUrl: song.downloadUrl, // Include downloadUrl for quality selection
                         };
                     });
 
@@ -245,11 +260,12 @@ export default function App() {
                                         artist: item.artist,
                                         image: item.image,
                                         duration: item.durationSeconds || 0,
+                                        downloadUrl: item.downloadUrl, // Include downloadUrl for quality selection
                                     }
                                 });
                             }}
                         >
-                            <Image source={{ uri: item.image }} style={styles.cover} />
+                            <Image source={{ uri: item.image || 'https://via.placeholder.com/100' }} style={styles.cover} />
 
                             <View style={styles.songInfo}>
                                 <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>

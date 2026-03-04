@@ -47,6 +47,7 @@ export const searchSongs = async (
       url += `&page=${page}`;
     }
 
+    console.log('[searchSongs] Fetching from URL:', url);
     const response = await fetch(url);
 
     if (!response.ok) {
@@ -55,8 +56,17 @@ export const searchSongs = async (
 
     // Normalize response: some endpoints return { success, data: { total, start, results: Song[] } }
     const raw: any = await response.json();
+    console.log('[searchSongs] Raw API response:', raw);
+    
     const results: Song[] = (raw?.data?.results as any[]) || (raw?.data as any) || [];
     const total: number = raw?.data?.total ?? results.length;
+    
+    console.log('[searchSongs] Parsed results count:', results.length);
+    if (results.length > 0) {
+      console.log('[searchSongs] First result:', results[0]);
+      console.log('[searchSongs] First result has downloadUrl?', !!results[0].downloadUrl);
+    }
+    
     return { success: raw?.success ?? false, data: results, total };
   } catch (error) {
     console.error('Error searching songs:', error);

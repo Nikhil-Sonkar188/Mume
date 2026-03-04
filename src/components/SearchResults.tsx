@@ -78,7 +78,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       {results.map((song) => (
         <View key={song.id} style={styles.resultItem}>
-          <Image source={{ uri: song.image }} style={styles.albumArt} />
+          <Image source={{ uri: song.image || 'https://via.placeholder.com/100' }} style={styles.albumArt} />
           <View style={styles.songInfo}>
             <Text style={styles.songTitle}>{song.title}</Text>
             <Text style={styles.artistName}>{song.artist}</Text>

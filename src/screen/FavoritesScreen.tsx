@@ -30,7 +30,7 @@ export default function FavoritesScreen() {
 
   const renderItem = ({ item }: any) => (
     <View style={styles.item}>
-      <Image source={{ uri: item.image }} style={styles.image} />
+      <Image source={{ uri: item.image || 'https://via.placeholder.com/150' }} style={styles.image} />
       <Text style={styles.title}>{item.title}</Text>
       <TouchableOpacity style={styles.remove} onPress={() => dispatch(removeFavorite(item.id))}>
         <Text style={{ color: theme.text }}>Remove</Text>

@@ -10,9 +10,11 @@ interface PlayButtonProps {
     size?: number;
     /** remove default right margin */
     noMargin?: boolean;
+    /** show pause icon instead of play icon */
+    isPlaying?: boolean;
 }
 
-export default function PlayButton({ onPress, style, size = 30, noMargin = false }: PlayButtonProps) {
+export default function PlayButton({ onPress, style, size = 30, noMargin = false, isPlaying = false }: PlayButtonProps) {
     const dynamicStyle: ViewStyle = {
         width: size,
         height: size,
@@ -22,6 +24,12 @@ export default function PlayButton({ onPress, style, size = 30, noMargin = false
     const iconSize = Math.round(size * 0.5);
     // add a small gap before icon based on size
     const spacerWidth = Math.round(size * 0.1);
+    
+    const handlePress = () => {
+        console.log('[PlayButton] Pressed! isPlaying:', isPlaying);
+        onPress?.();
+    };
+    
     return (
         <TouchableOpacity
             style={[
@@ -30,7 +38,7 @@ export default function PlayButton({ onPress, style, size = 30, noMargin = false
                 noMargin && { marginRight: 0 },
                 style,
             ]}
-            onPress={onPress}
+            onPress={handlePress}
             activeOpacity={0.7}
         >
         <LinearGradient
@@ -39,9 +47,9 @@ export default function PlayButton({ onPress, style, size = 30, noMargin = false
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
         />
-        {/* spacer view replaces the old text hack */}
-        <View style={{ width: spacerWidth }} />
-        <Ionicons name="play" size={iconSize} color="#FFF" />
+        {/* spacer view only shows when paused */}
+        {!isPlaying && <View style={{ width: spacerWidth }} />}
+        <Ionicons name={isPlaying ? "pause" : "play"} size={iconSize} color="#FFF" />
     </TouchableOpacity>
   );
 }
